@@ -143,7 +143,7 @@ public sealed class SshCollector(SshTarget target) : IDisposable
     {
         try
         {
-            string script = $"measure_cpu={(cpu ? 1 : 0)}\nmeasure_memory={(memory ? 1 : 0)}\n{ReadProcessCounters.ReplaceLineEndings("\n")}";
+            string script = $"measure_cpu={(cpu ? 1 : 0)}\nmeasure_memory={(memory ? 1 : 0)}\n{ReadProcessCounters}";
             string output = await RunAsync(script, cancellationToken).ConfigureAwait(false);
             var snapshots = output.Split("\ncurrent\n", 2, StringSplitOptions.None);
             if (snapshots.Length != 2)
@@ -193,7 +193,7 @@ public sealed class SshCollector(SshTarget target) : IDisposable
         try
         {
             await collector.ConnectAsync(cancellationToken).ConfigureAwait(false);
-            string output = await collector.RunAsync(ReadDirectoryUsage.ReplaceLineEndings("\n"),
+            string output = await collector.RunAsync(ReadDirectoryUsage,
                 cancellationToken, TimeSpan.FromSeconds(35)).ConfigureAwait(false);
             string[] records = output.Split('\0', StringSplitOptions.RemoveEmptyEntries);
             if (records.Length == 0 || records[^1] is not ("0" or "1"))
@@ -272,7 +272,7 @@ public sealed class SshCollector(SshTarget target) : IDisposable
 
     private async Task<string> RunAsync(string script, CancellationToken cancellationToken, TimeSpan? timeout = null)
     {
-        using SshCommand command = client!.CreateCommand(script);
+        using SshCommand command = client!.CreateCommand(script.ReplaceLineEndings("\n"));
         command.CommandTimeout = timeout ?? TimeSpan.FromSeconds(6);
         await command.ExecuteAsync(cancellationToken).ConfigureAwait(false);
         if (command.ExitStatus != 0)
