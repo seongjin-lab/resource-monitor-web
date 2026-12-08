@@ -1,10 +1,14 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import type { DragEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useDialogs } from '../App';
 import { allTags, formatValue, METRICS, ServerStatus, serverWarningThresholds, warnLevel } from '../api';
 import { EmptyState, Segmented, StatusChip, TagFilter, TagList } from '../components/Common';
 import { RefreshInterval } from '../components/RefreshInterval';
 import { useLive } from '../live';
+
+const CARD_ORDER_STORAGE_KEY = 'overview-card-order';
+type CardOrder = Record<string, string[]>;
 
 function serverLevel(status: ServerStatus, levels: ReturnType<typeof warnLevel>[]): Exclude<ServerStatus, 'ok'> | ReturnType<typeof warnLevel> {
   if (status !== 'ok') return status;
@@ -16,6 +20,15 @@ export default function Overview() {
   const live = useLive();
   const { openServer, openImport } = useDialogs();
   const [params, setParams] = useSearchParams();
+  const [cardOrder, setCardOrder] = useState<CardOrder>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(CARD_ORDER_STORAGE_KEY) ?? '{}') ?? {};
+    } catch {
+      return {};
+    }
+  });
+  const [draggedCard, setDraggedCard] = useState<{ tag: string; id: string } | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
   const view = params.get('view') === 'problem' ? 'problem' : 'all';
   const tags = allTags(live.servers);
   const tag = params.get('tag');
@@ -76,6 +89,48 @@ export default function Overview() {
       groups.get(tag)?.push(card);
     }
   }
+  for (const [tag, groupCards] of groups) {
+    if (tag === null) continue;
+    const savedOrder = cardOrder[`tag:${tag}`];
+    if (!Array.isArray(savedOrder)) continue;
+    const ranks = new Map(savedOrder.map((id, index) => [id, index]));
+    groupCards.sort((a, b) =>
+      (ranks.get(a.server.id) ?? savedOrder.length) - (ranks.get(b.server.id) ?? savedOrder.length));
+  }
+
+  const canDrop = (tag: string | null, id: string) =>
+    draggedCard !== null && draggedCard.tag === tag && draggedCard.id !== id;
+
+  const clearDrag = () => {
+    setDraggedCard(null);
+    setDropTarget(null);
+  };
+
+  const dropCard = (event: DragEvent<HTMLAnchorElement>, tag: string | null, id: string, visibleIds: string[]) => {
+    if (!draggedCard || tag === null || !canDrop(tag, id)) return;
+    event.preventDefault();
+    clearDrag();
+
+    const sourceIndex = visibleIds.indexOf(draggedCard.id);
+    if (sourceIndex < 0) return;
+    const reordered = [...visibleIds];
+    reordered.splice(sourceIndex, 1);
+    reordered.splice(visibleIds.indexOf(id), 0, draggedCard.id);
+
+    const key = `tag:${tag}`;
+    const groupIds = new Set(cards.filter(({ server }) => server.tags.includes(tag)).map(({ server }) => server.id));
+    const savedOrder = Array.isArray(cardOrder[key]) ? cardOrder[key] : [];
+    const completeOrder = [...new Set([...savedOrder, ...groupIds])].filter((id) => groupIds.has(id));
+    const visible = new Set(visibleIds);
+    let index = 0;
+    const next = { ...cardOrder, [key]: completeOrder.map((id) => visible.has(id) ? reordered[index++] : id) };
+    setCardOrder(next);
+    try {
+      localStorage.setItem(CARD_ORDER_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      /* 저장할 수 없으면 현재 화면에서만 순서를 유지한다. */
+    }
+  };
 
   return (
     <div className="page">
@@ -126,11 +181,34 @@ export default function Overview() {
           </h2>
           <div className="card-grid">
             {groupCards.map(({ server, metrics, level }) => {
+              const draggable = tag !== null && groupCards.length > 1;
               const warnings = metrics
                 .filter((metric) => metric.level !== 'normal')
                 .map((metric) => `${metric.label} ${metric.level === 'critical' ? '위험' : '경고'}`);
               return (
-                <Link key={server.id} to={`/servers/${server.id}`} className={`server-card level-${level}`}>
+                <Link key={server.id} to={`/servers/${server.id}`}
+                  className={`server-card level-${level}${draggedCard?.tag === tag && draggedCard?.id === server.id
+                    ? ' dragging' : canDrop(tag, server.id) && dropTarget === server.id ? ' drop-target' : ''}`}
+                  draggable={draggable}
+                  onDragStart={(event) => {
+                    if (tag === null || !draggable) return;
+                    event.dataTransfer.clearData();
+                    event.dataTransfer.setData('application/x-resource-monitor-card', server.id);
+                    event.dataTransfer.effectAllowed = 'move';
+                    setDraggedCard({ tag, id: server.id });
+                  }}
+                  onDragOver={(event) => {
+                    if (!canDrop(tag, server.id)) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = 'move';
+                    if (dropTarget !== server.id) setDropTarget(server.id);
+                  }}
+                  onDragLeave={(event) => {
+                    if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+                    setDropTarget((current) => current === server.id && draggedCard?.tag === tag ? null : current);
+                  }}
+                  onDrop={(event) => dropCard(event, tag, server.id, groupCards.map(({ server }) => server.id))}
+                  onDragEnd={clearDrag}>
                   <div className="card-head">
                     <div>
                       <div className="card-title">{server.name}</div>
