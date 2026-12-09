@@ -45,9 +45,6 @@ const AXIS = '#8b95a7';
 const GRID = 'rgba(139,149,167,0.14)';
 
 interface ChartHover {
-  x: number;
-  y: number;
-  above: boolean;
   time: number;
   samples: ({ value: string; time?: number } | null)[];
 }
@@ -139,11 +136,7 @@ export function Chart(props: Props) {
             setHover(null);
             return;
           }
-          const above = top >= u.over.clientHeight / 2;
           setHover({
-            x: Math.min(u.over.offsetLeft + left + 12, Math.max(0, u.width - 264)),
-            y: u.over.offsetTop + top + (above ? -10 : 10),
-            above,
             time: u.data[0][idx] * 1000,
             samples: props.series.map((_, index) => {
               const seriesIndex = index + 1;
@@ -218,7 +211,7 @@ export function Chart(props: Props) {
     <div className="chart-with-tooltip">
       <div ref={container} className="chart" />
       {hover && (
-        <div className="chart-tooltip" aria-hidden="true" style={{ left: hover.x, top: hover.y, transform: hover.above ? 'translateY(-100%)' : undefined }}>
+        <div className="chart-tooltip" aria-hidden="true">
           <div className="chart-tooltip-time">{formatTime(hover.time)}</div>
           {props.series.map((series, index) => {
             const sample = hover.samples[index];
