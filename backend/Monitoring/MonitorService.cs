@@ -5,7 +5,7 @@ using ResourceMonitor.Web.Data;
 namespace ResourceMonitor.Web.Monitoring;
 
 /// <summary>
-/// 켜져 있는 서버마다 수집 루프를 하나씩 돌린다. 서버 목록이 바뀌면 RequestReconcile()로 루프를 다시 맞춘다.
+/// 공통 타이머로 켜져 있는 서버의 수집 루프를 깨운다. 서버 목록이 바뀌면 RequestReconcile()로 루프를 다시 맞춘다.
 /// 브라우저가 열려 있지 않아도 항상 수집해 DB에 기록한다.
 /// </summary>
 public sealed class MonitorService(
@@ -20,12 +20,14 @@ public sealed class MonitorService(
     private const int ConnectionFailureLimit = 5;
     private readonly Dictionary<Guid, Worker> workers = new();
     private readonly SemaphoreSlim signal = new(0);
+    private TaskCompletionSource<AppSettings> collectionTick = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private DateTime lastPurge = DateTime.MinValue;
 
     public void RequestReconcile() => signal.Release();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        Task clock = RunClockAsync(stoppingToken);
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -54,6 +56,31 @@ public sealed class MonitorService(
         }
 
         await Task.WhenAll(workers.Values.Select(worker => worker.Task));
+        await clock;
+    }
+
+    private async Task RunClockAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(settings.Current.IntervalSeconds));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(stoppingToken))
+            {
+                var current = settings.Current;
+                var period = TimeSpan.FromSeconds(current.IntervalSeconds);
+                if (timer.Period != period)
+                {
+                    timer.Period = period;
+                }
+
+                // 다음 회차를 먼저 준비해 조회 중이던 서버에 지난 회차가 쌓이지 않도록 한다.
+                var next = new TaskCompletionSource<AppSettings>(TaskCreationOptions.RunContinuationsAsynchronously);
+                Interlocked.Exchange(ref collectionTick, next).SetResult(current);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+        }
     }
 
     private void Reconcile(CancellationToken stoppingToken)
@@ -138,18 +165,24 @@ public sealed class MonitorService(
         long lastDirectoryScan = 0;
         int failures = 0;
         int connectionFailures = 0;
+        long retryAt = 0;
         string? disableReason = null;
         while (!cancellationToken.IsCancellationRequested)
         {
-            var current = settings.Current;
-            int interval = current.IntervalSeconds;
-            long started = Stopwatch.GetTimestamp();
-            TimeSpan delay;
+            int interval = 0;
             try
             {
+                var current = await Volatile.Read(ref collectionTick).Task.WaitAsync(cancellationToken);
+                if (Environment.TickCount64 < retryAt)
+                {
+                    continue;
+                }
+
+                interval = current.IntervalSeconds;
                 var (values, specs) = await collector.ReadAsync(cancellationToken, Math.Max(15, interval * 3));
                 failures = 0;
                 connectionFailures = 0;
+                // 접속 직후 첫 조회는 다음 공통 회차에서 CPU 변화량을 계산할 때 사용한다.
                 if (values.Cpu is { } cpu)
                 {
                     var sample = new Sample(server.Id, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), interval * 1000,
@@ -182,12 +215,6 @@ public sealed class MonitorService(
 
                     writer.Enqueue(sample);
                     live.OnSample(sample, specs, topProcesses, diskWarn ? rootDirectories : null);
-                    delay = TimeSpan.FromSeconds(interval) - Stopwatch.GetElapsedTime(started);
-                }
-                else
-                {
-                    // 접속 직후 첫 조회는 CPU 변화량을 계산할 수 없으므로 저장하지 않고 곧바로 한 번 더 읽는다.
-                    delay = TimeSpan.FromSeconds(Math.Min(interval, 2));
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -206,19 +233,7 @@ public sealed class MonitorService(
                 }
 
                 live.SetState(server.Id, LiveStates.Error, message);
-                delay = TimeSpan.FromSeconds(Math.Min(60, interval * Math.Pow(2, Math.Min(failures, 6))));
-            }
-
-            if (delay > TimeSpan.Zero)
-            {
-                try
-                {
-                    await Task.Delay(delay, cancellationToken);
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
+                retryAt = Environment.TickCount64 + Math.Min(60_000L, interval * 1000L * (1 << Math.Min(failures, 6)));
             }
         }
 
