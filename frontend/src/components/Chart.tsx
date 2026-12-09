@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import uPlot from 'uplot';
 import { formatValue } from '../api';
 import { formatTime } from '../range';
@@ -45,12 +45,15 @@ const AXIS = '#8b95a7';
 const GRID = 'rgba(139,149,167,0.14)';
 
 interface ChartHover {
+  x: number;
+  y: number;
   time: number;
   samples: ({ value: string; time?: number } | null)[];
 }
 
 export function Chart(props: Props) {
   const container = useRef<HTMLDivElement>(null);
+  const tooltip = useRef<HTMLDivElement>(null);
   const plot = useRef<uPlot | null>(null);
   const zoom = useRef(props.onZoom);
   const xRange = useRef(props.xRange);
@@ -137,6 +140,8 @@ export function Chart(props: Props) {
             return;
           }
           setHover({
+            x: u.over.offsetLeft + left,
+            y: u.over.offsetTop + top,
             time: u.data[0][idx] * 1000,
             samples: props.series.map((_, index) => {
               const seriesIndex = index + 1;
@@ -205,13 +210,29 @@ export function Chart(props: Props) {
     });
   }, [props.t, props.series, props.xRange?.from, props.xRange?.to, props.cursorTooltip]);
 
+  useLayoutEffect(() => {
+    const card = tooltip.current;
+    const chart = container.current;
+    if (!hover || !card || !chart) return;
+
+    const gap = 10;
+    const maxLeft = Math.max(0, chart.clientWidth - card.offsetWidth);
+    const maxTop = Math.max(0, chart.clientHeight - card.offsetHeight);
+    const right = hover.x + gap;
+    const left = right <= maxLeft ? right : hover.x - gap - card.offsetWidth;
+    const above = hover.y - gap - card.offsetHeight;
+    const below = hover.y + gap;
+    const top = above < 0 && below <= maxTop ? below : above;
+    card.style.transform = `translate(${Math.max(0, Math.min(left, maxLeft))}px, ${Math.max(0, Math.min(top, maxTop))}px)`;
+  }, [hover]);
+
   if (!props.cursorTooltip) return <div ref={container} className="chart" />;
 
   return (
     <div className="chart-with-tooltip">
       <div ref={container} className="chart" />
       {hover && (
-        <div className="chart-tooltip" aria-hidden="true">
+        <div ref={tooltip} className="chart-tooltip" aria-hidden="true">
           <div className="chart-tooltip-time">{formatTime(hover.time)}</div>
           {props.series.map((series, index) => {
             const sample = hover.samples[index];

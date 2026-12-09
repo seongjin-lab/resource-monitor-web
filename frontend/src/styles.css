@@ -280,9 +280,11 @@ textarea { font-family: 'JetBrains Mono', Consolas, monospace; font-size: 12px; 
 .chart-zoom-reset { margin-left: auto; padding: 3px 8px; font-size: 12px; }
 .chart-warning { display: inline-flex; align-items: center; gap: 6px; color: var(--warn); }
 .chart-warning::before { content: ''; width: 18px; border-top: 1px dashed currentColor; }
+.chart-with-tooltip { position: relative; }
 .chart-with-tooltip .u-series:first-child th { display: none; }
 .chart-tooltip {
-  width: fit-content; min-width: min(170px, 100%); max-width: min(256px, 100%); margin-top: 8px;
+  position: absolute; top: 0; left: 0; z-index: 2; pointer-events: none;
+  width: max-content; min-width: min(170px, 100%); max-width: min(256px, 100%);
   padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35); font-size: 12px; font-variant-numeric: tabular-nums;
 }
