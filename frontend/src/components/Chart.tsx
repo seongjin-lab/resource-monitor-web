@@ -217,13 +217,10 @@ export function Chart(props: Props) {
 
     const gap = 10;
     const maxLeft = Math.max(0, chart.clientWidth - card.offsetWidth);
-    const maxTop = Math.max(0, chart.clientHeight - card.offsetHeight);
     const right = hover.x + gap;
     const left = right <= maxLeft ? right : hover.x - gap - card.offsetWidth;
-    const above = hover.y - gap - card.offsetHeight;
-    const below = hover.y + gap;
-    const top = above < 0 && below <= maxTop ? below : above;
-    card.style.transform = `translate(${Math.max(0, Math.min(left, maxLeft))}px, ${Math.max(0, Math.min(top, maxTop))}px)`;
+    const top = hover.y - gap - card.offsetHeight;
+    card.style.transform = `translate(${Math.max(0, Math.min(left, maxLeft))}px, ${top}px)`;
   }, [hover]);
 
   if (!props.cursorTooltip) return <div ref={container} className="chart" />;
