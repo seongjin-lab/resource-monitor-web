@@ -132,7 +132,7 @@ export default function App() {
     (server) =>
       `${server.name} ${server.host}`.toLowerCase().includes(filter.trim().toLowerCase()) &&
       (!tag || !tags.includes(tag) || server.tags.includes(tag)),
-  );
+  ).sort((a, b) => Number(b.enabled) - Number(a.enabled));
 
   return (
     <DialogContext.Provider

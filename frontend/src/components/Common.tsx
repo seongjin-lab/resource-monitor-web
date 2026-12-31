@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useState } from 'react';
-import { ServerStatus, TagColors } from '../api';
+import { METRICS, ServerStatus, TagColors } from '../api';
 import { PRESETS, RangeSpec, resolveRange, toLocalInput } from '../range';
 import { getTagColor, tagColorStyle } from '../tagColors';
 
@@ -22,6 +22,11 @@ export function StatusChip({ status }: { status: ServerStatus }) {
     </span>
   );
 }
+
+export const METRIC_OPTIONS = [
+  ...METRICS.map(({ key, label }) => ({ value: key, label })),
+  { value: 'all' as const, label: '모든 지표' },
+];
 
 export function Segmented<T extends string | number>({ options, value, onChange }: {
   options: { value: T; label: ReactNode }[];

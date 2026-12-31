@@ -3,7 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useDialogs } from '../App';
 import { api, formatValue, MetricDef, MetricKey, METRICS, Series, serverWarningThresholds, warnLevel } from '../api';
 import { Chart, ChartZoomReset } from '../components/Chart';
-import { EmptyState, RangePicker, StatusChip, TagList, toast } from '../components/Common';
+import { EmptyState, METRIC_OPTIONS, RangePicker, Segmented, StatusChip, TagList, toast } from '../components/Common';
 import { deleteServerWithConfirm } from '../components/Dialogs';
 import { RefreshInterval } from '../components/RefreshInterval';
 import { refreshServers, useLive, useSeries } from '../live';
@@ -69,7 +69,18 @@ export default function ServerDetail() {
   const range = useMemo(() => parseRange(new URLSearchParams(rangeSearch)), [rangeSearch]);
   const server = live.servers.find((item) => item.id === id);
   const { data, bounds, error, loading } = useSeries(server?.id, range);
-  const setRange = (next: RangeSpec) => setParams(rangeParams(next));
+  const selectedMetric = METRICS.find(({ key }) => key === params.get('metric'));
+  const setRange = (next: RangeSpec) => {
+    const search = rangeParams(next);
+    if (selectedMetric) search.metric = selectedMetric.key;
+    setParams(search);
+  };
+  const setMetric = (value: MetricKey | 'all') => {
+    const next = new URLSearchParams(params);
+    if (value === 'all') next.delete('metric');
+    else next.set('metric', value);
+    setParams(next);
+  };
 
   if (!server) {
     return (
@@ -109,14 +120,16 @@ export default function ServerDetail() {
     return { metric, value, level: server.status === 'ok' ? warnLevel(metric, value, thresholds) : 'normal' as const };
   });
   const warnings = metrics.filter(({ level }) => level !== 'normal');
+  const visibleMetrics = metrics.filter(({ metric }) => !selectedMetric || metric === selectedMetric);
+  const visibleWarnings = visibleMetrics.filter(({ level }) => level !== 'normal');
   const { logicalCores, memoryKiB, rootDiskKiB } = server.specs ?? {};
   const metricSpecs: Partial<Record<MetricKey, string>> = {
     cpu: `논리 코어 ${logicalCores == null ? '–' : `${logicalCores}개`}`,
     memory: `총 메모리 ${formatValue(memoryKiB == null ? null : memoryKiB / 1024 ** 2, 'GiB')}`,
     disk: `루트(/) 총 용량 ${formatValue(rootDiskKiB == null ? null : rootDiskKiB / 1024 ** 2, 'GiB')}`,
   };
-  const processWarnings = warnings.filter(({ metric }) => metric.key === 'cpu' || metric.key === 'memory');
-  const diskWarning = warnings.some(({ metric }) => metric.key === 'disk');
+  const processWarnings = visibleWarnings.filter(({ metric }) => metric.key === 'cpu' || metric.key === 'memory');
+  const diskWarning = visibleWarnings.some(({ metric }) => metric.key === 'disk');
   const rootDirectories = server.rootDirectories;
   const rangeLabel = describeRange(range);
   const boundsLabel = bounds && range.kind === 'relative'
@@ -151,10 +164,13 @@ export default function ServerDetail() {
       </div>
       {server.error && <div className="banner error">{server.error}</div>}
 
+      <div className="toolbar">
+        <Segmented options={METRIC_OPTIONS} value={selectedMetric?.key ?? 'all'} onChange={setMetric} />
+      </div>
       <section aria-labelledby="current-metrics">
         <h2 id="current-metrics" className="detail-metrics-title">현재 측정값</h2>
-        <div className="tiles">
-          {metrics.map(({ metric, value, level }) => (
+        <div className={selectedMetric ? undefined : 'tiles'}>
+          {visibleMetrics.map(({ metric, value, level }) => (
             <div key={metric.key} className={`tile level-${level}`}>
               <span className="metric-label">{metric.label}</span>
               <span className="tile-value">{formatValue(value, metric.unit)}</span>
@@ -165,7 +181,7 @@ export default function ServerDetail() {
       </section>
 
       {(processWarnings.length > 0 || diskWarning) && (
-        <div className="chart-grid detail-diagnostics">
+        <div className={selectedMetric ? 'detail-diagnostics' : 'chart-grid detail-diagnostics'}>
           {processWarnings.map(({ metric }) => {
             const isCpu = metric.key === 'cpu';
             const processes = server.topProcesses?.[isCpu ? 'cpu' : 'memory'];
@@ -234,7 +250,7 @@ export default function ServerDetail() {
       </div>
       <div className="row detail-range-info">
         <span>조회 기간 · {rangeLabel}{boundsLabel && ` · ${boundsLabel}`}{bucket && ` · ${bucket}`}</span>
-        {data && METRICS.some(({ key }) => data[key].some((value) => value != null)) &&
+        {data && visibleMetrics.some(({ metric }) => data[metric.key].some((value) => value != null)) &&
           <span>그래프를 드래그하면 해당 지표만 확대됩니다.</span>}
       </div>
       {error && <div className="banner error" role="alert">지표 조회 실패 · {error}</div>}
@@ -245,8 +261,8 @@ export default function ServerDetail() {
         data.t.length === 0 ? (
           <div className="panel"><EmptyState title="조회 기간에 수집 기록이 없습니다" /></div>
         ) : (
-          <div className="chart-grid">
-            {METRICS.map((metric) => (
+          <div className={selectedMetric ? undefined : 'chart-grid'}>
+            {visibleMetrics.map(({ metric }) => (
               <DetailMetricChart key={metric.key} serverId={server.id} metric={metric} data={data} range={range} bounds={bounds}
                 warn={metric.warnKey ? thresholds?.[metric.warnKey] : undefined} />
             ))}

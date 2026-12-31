@@ -1,6 +1,7 @@
 export type RangeSpec = { kind: 'relative'; minutes: number } | { kind: 'fixed'; from: number; to: number };
 
 export const PRESETS = [
+  { label: '5분', minutes: 5 },
   { label: '15분', minutes: 15 },
   { label: '1시간', minutes: 60 },
   { label: '6시간', minutes: 360 },

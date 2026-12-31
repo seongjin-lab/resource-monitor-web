@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import uPlot from 'uplot';
 import { allTags, api, formatValue, MetricDef, METRICS, Series, serverWarningThresholds, WarningThresholds } from '../api';
 import { Chart, ChartZoomReset } from '../components/Chart';
-import { EmptyState, RangePicker, Segmented } from '../components/Common';
+import { EmptyState, METRIC_OPTIONS, RangePicker, Segmented } from '../components/Common';
 import { RefreshInterval } from '../components/RefreshInterval';
 import { appendSample, onSample, useLive } from '../live';
 import { metricZoomParam, useMetricZoom } from '../metricZoom';
@@ -11,10 +11,6 @@ import { describeBucket, describeRange, parseRange, RangeSpec, rangeParams, reso
 import { getTagColor, tagColorStyle } from '../tagColors';
 
 const PALETTE = ['#5fd3a8', '#6aa8ff', '#f5b84a', '#ef6f8a', '#c08bff', '#4fd1e0', '#e8e86a', '#ff9a5c'];
-const METRIC_OPTIONS = [
-  ...METRICS.map(({ key, label }) => ({ value: key, label })),
-  { value: 'all' as const, label: '모든 지표' },
-];
 const SELECTION_STORAGE_KEY = 'compare-selection';
 const SELECTION_PARAMS = ['servers', 'tag', 'previousServers'];
 
